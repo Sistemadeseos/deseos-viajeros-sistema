@@ -9844,7 +9844,9 @@ const NOINCLUYE_TILDADOS_DEFAULT=[
     'Equipaje documentado y de mano, se puede adquirir por un costo adicional.'
 ];
 const _noIncluyeTildadosNorm=new Set(NOINCLUYE_TILDADOS_DEFAULT.map(s=>normalizarParaMatch(s)));
-function noIncluyeVieneTildadoPorDefault(t){return _noIncluyeTildadosNorm.has(normalizarParaMatch(t));}
+// Viene tildado por defecto si está en la lista fija, o si menciona city tax / fee resort
+// (se pidió para Europa/Asia, donde no hay selector de país que lo marque solo como en EE.UU.).
+function noIncluyeVieneTildadoPorDefault(t){const n=normalizarParaMatch(t);return _noIncluyeTildadosNorm.has(n)||/citytax|feresort|resortfee/.test(n);}
 function loadNoIncluye(l){const c=document.getElementById('noIncluyeContainer');c.innerHTML='';l.forEach(s=>addNoIncluyeItem(s,noIncluyeVieneTildadoPorDefault(s)));}
 function addNoIncluye(){addNoIncluyeItem('');}
 function addNoIncluyeItem(t,checked){const c=document.getElementById('noIncluyeContainer');const d=document.createElement('div');d.className='service-item';d.draggable=true;const isChecked=checked!==undefined?checked:true;d.innerHTML=`<span class="drag-handle" draggable="false">&#9776;</span><input type="checkbox" ${isChecked?'checked':''} onchange="noIncluyeCheckChange(this)"><input type="text" value="${esc(t)}" placeholder="No incluido..." oninput="updatePreview()"><button class="btn-icon remove" onclick="this.parentElement.remove();updatePreview();">&times;</button>`;c.appendChild(d);updatePreview();}
