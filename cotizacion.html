@@ -15437,10 +15437,12 @@ document.getElementById('loginForm').addEventListener('submit',async function(e)
         await window.fbSignIn(email,password);
         // onAuthStateChanged se encarga del resto
     }catch(err){
-        let msg='No se pudo iniciar sesi\u00f3n. Verifique email y contrase\u00f1a.';
-        if(err.code==='auth/invalid-email')msg='Email inv\u00e1lido.';
-        else if(err.code==='auth/user-not-found'||err.code==='auth/wrong-password'||err.code==='auth/invalid-credential')msg='Email o contrase\u00f1a incorrectos.';
-        else if(err.code==='auth/too-many-requests')msg='Demasiados intentos fallidos. Intente m\u00e1s tarde.';
+        let msg='No se pudo iniciar sesi\u00f3n. Revis\u00e1 el email y la contrase\u00f1a.';
+        if(err.code==='auth/invalid-email')msg='El email no es v\u00e1lido.';
+        else if(err.code==='auth/user-not-found'||err.code==='auth/wrong-password'||err.code==='auth/invalid-credential')msg='Email o contrase\u00f1a incorrectos. Revis\u00e1 que est\u00e9n bien escritos (sin espacios ni may\u00fasculas de m\u00e1s). Si la cuenta es nueva, puede que a\u00fan no est\u00e9 creada.';
+        else if(err.code==='auth/too-many-requests')msg='Demasiados intentos fallidos. Esper\u00e1 unos minutos e intent\u00e1 de nuevo.';
+        else if(err.code==='auth/network-request-failed')msg='No hay conexi\u00f3n a internet. Revis\u00e1 la red e intent\u00e1 de nuevo.';
+        else if(err.code==='auth/user-disabled')msg='Esta cuenta est\u00e1 deshabilitada. Consult\u00e1 con el administrador.';
         errorEl.textContent=msg;errorEl.classList.add('show');
     }finally{
         btn.disabled=false;btn.textContent='Ingresar';
