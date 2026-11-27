@@ -3982,6 +3982,40 @@ function calcDashMetrics(){
     return {totalCot,thisMonthCot,lastMonthCot,cotGrowth,aceptadas,conversion,ventasActivas,ventasCompletadas,ventasPendientes,totalClientes,ingresoEstimado,byMonth,encRanking,byFormato,topDestinos,proximos,ventasPorAtender};
 }
 
+// ===== Dashboard: métricas de DINERO real (ventas, cobros, por cobrar) =====
+// Multimoneda: nunca se suman monedas distintas; cada monto se acumula por moneda.
+function _dashAddMon(obj,moneda,n){const m=(moneda||'USD').toUpperCase();obj[m]=(obj[m]||0)+(num(n)||0);}
+function _dashFmtMon(n,moneda){const m=(moneda||'USD').toUpperCase();const sym=m==='CRC'?'₡':(m==='EUR'?'€':'$');const v=Math.round(num(n)||0);return sym+v.toLocaleString(m==='CRC'?'es-CR':'en-US');}
+// Representa un objeto {MONEDA:monto} como "$1,200 · ₡500,000" (de mayor a menor). opts.cero = qué mostrar si está vacío.
+function _dashMonedasHtml(obj,opts){opts=opts||{};const ks=Object.keys(obj||{}).filter(k=>Math.abs(obj[k])>=0.005).sort((a,b)=>Math.abs(obj[b])-Math.abs(obj[a]));if(!ks.length)return opts.cero||'$0';return ks.map(k=>_dashFmtMon(obj[k],k)).join(' · ');}
+function _dashMonedaPrincipal(obj){let best=null;Object.keys(obj||{}).forEach(k=>{if(Math.abs(obj[k])<0.005)return;if(!best||Math.abs(obj[k])>Math.abs(best.n))best={moneda:k,n:obj[k]};});return best;}
+function calcDashDinero(){
+    const ventas=getVentas();const now=new Date();
+    const ym=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
+    const mesActual=ym(now),mesAnt=ym(new Date(now.getFullYear(),now.getMonth()-1,1));
+    const hoy0=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+    const in60=new Date(hoy0);in60.setDate(in60.getDate()+60);
+    const vendidoMes={},vendidoMesAnt={},cobradoMes={},porCobrar={};
+    let ventasMesN=0;
+    const monthsES=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+    const porMes=[],idxMes={};
+    for(let i=5;i>=0;i--){const d=new Date(now.getFullYear(),now.getMonth()-i,1);const key=ym(d);porMes.push({key,label:monthsES[d.getMonth()]+' '+String(d.getFullYear()).slice(2),n:0,vendido:{}});idxMes[key]=porMes.length-1;}
+    const proximosConSaldo=[];
+    ventas.forEach(v=>{
+        if(!v||v.estado==='cancelada')return;
+        const st=calcCobranzaStatus(v);const moneda=st.moneda;
+        const mVenta=String(v.fechaVenta||v.fechaCreacion||'').slice(0,7);
+        if(mVenta===mesActual){_dashAddMon(vendidoMes,moneda,st.total);ventasMesN++;}
+        if(mVenta===mesAnt)_dashAddMon(vendidoMesAnt,moneda,st.total);
+        if(idxMes[mVenta]!=null){porMes[idxMes[mVenta]].n++;_dashAddMon(porMes[idxMes[mVenta]].vendido,moneda,st.total);}
+        if(st.saldo>0.005)_dashAddMon(porCobrar,moneda,st.saldo);
+        (st.pagos||[]).forEach(p=>{if(p&&String(p.fecha||'').slice(0,7)===mesActual)_dashAddMon(cobradoMes,moneda,p.monto);});
+        if(st.saldo>0.005&&v.fechaInicio){const fi=new Date(String(v.fechaInicio).slice(0,10)+'T12:00:00');if(!isNaN(fi)&&fi>=hoy0&&fi<=in60)proximosConSaldo.push({id:v.id,destino:v.destino||v.grupoNombre||v.naviera||'Viaje',clienteNombre:v.clienteNombre||'',fechaInicio:v.fechaInicio,fi,saldo:st.saldo,moneda});}
+    });
+    proximosConSaldo.sort((a,b)=>a.fi-b.fi);
+    return {vendidoMes,vendidoMesAnt,cobradoMes,porCobrar,ventasMesN,porMes,proximosConSaldo:proximosConSaldo.slice(0,8)};
+}
+
 // Ranking de cotizaciones por encargado, opcionalmente filtrado por mes ("YYYY-MM").
 let _dashEncMes='';
 // Clave normalizada: sin tildes, minúsculas, espacios colapsados. Une "Brenda Gómez"/"Brenda Gomez".
@@ -4081,6 +4115,7 @@ function abrirVentaDesdeDashboard(ventaId){
 
 function renderDashboard(){
     const m=calcDashMetrics();
+    let dMon;try{dMon=calcDashDinero();}catch(e){console.error('[dash dinero]',e);dMon={vendidoMes:{},vendidoMesAnt:{},cobradoMes:{},porCobrar:{},ventasMesN:0,porMes:[],proximosConSaldo:[]};}
     const container=document.getElementById('dashContent');
     const now=new Date();
     const fechaHoy=now.toLocaleDateString('es-CR',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
@@ -4138,6 +4173,28 @@ function renderDashboard(){
     const trendArrow=m.cotGrowth>0?'&uarr;':(m.cotGrowth<0?'&darr;':'=');
     const trendText=m.cotGrowth>0?`+${m.cotGrowth}%`:(m.cotGrowth<0?`${m.cotGrowth}%`:'0%');
 
+    // --- DINERO real (reemplaza el "ingreso estimado" adivinado) ---
+    const _vp=_dashMonedaPrincipal(dMon.vendidoMes);
+    const vendidoKpiBig=_vp?_dashFmtMon(_vp.n,_vp.moneda):'$0';
+    const vendidoKpiSub=(()=>{const parts=[];Object.keys(dMon.vendidoMes).filter(k=>!_vp||k!==_vp.moneda).filter(k=>Math.abs(dMon.vendidoMes[k])>=0.005).forEach(k=>parts.push(_dashFmtMon(dMon.vendidoMes[k],k)));parts.push(dMon.ventasMesN+' venta'+(dMon.ventasMesN===1?'':'s'));return parts.join(' &bull; ');})();
+    const _lbl='font-size:0.7rem;color:var(--text-light);text-transform:uppercase;letter-spacing:.5px;';
+    const dineroMesCard=`<div class="dash-card">
+        <h3>&#128181; Dinero del mes</h3>
+        <div style="display:flex;flex-direction:column;gap:12px;">
+            <div><div style="${_lbl}">Vendido este mes</div><div style="font-size:1.25rem;font-weight:700;">${_dashMonedasHtml(dMon.vendidoMes)}</div><div style="font-size:0.72rem;color:var(--text-light);">mes anterior: ${_dashMonedasHtml(dMon.vendidoMesAnt,{cero:'—'})}</div></div>
+            <div><div style="${_lbl}">Cobrado este mes</div><div style="font-size:1.25rem;font-weight:700;color:#0f6e56;">${_dashMonedasHtml(dMon.cobradoMes,{cero:'—'})}</div></div>
+            <div><div style="${_lbl}">Por cobrar (total)</div><div style="font-size:1.25rem;font-weight:700;color:#a32d2d;">${_dashMonedasHtml(dMon.porCobrar,{cero:'$0'})}</div></div>
+        </div>
+    </div>`;
+    const porCobrarCard=`<div class="dash-card">
+        <h3>&#9203; Viajes próximos con saldo pendiente</h3>
+        <div class="dash-list">${dMon.proximosConSaldo.length?dMon.proximosConSaldo.map(p=>{const dias=Math.ceil((p.fi-now)/(1000*60*60*24));const badge=dias<=7?'danger':(dias<=15?'warn':'info');return `<div class="dash-list-item" style="cursor:pointer;" onclick="abrirVentaDesdeDashboard('${p.id}')" title="Abrir esta venta"><div class="dli-main"><div class="dli-title">${esc(p.destino)}</div><div class="dli-sub">${esc(p.clienteNombre||'')} &bull; sale en ${dias} día${dias!==1?'s':''}</div></div><span class="dli-badge ${badge}">falta ${_dashFmtMon(p.saldo,p.moneda)}</span></div>`;}).join(''):'<div class="dash-empty">Ningún viaje próximo con saldo pendiente &#127881;</div>'}</div>
+    </div>`;
+    const ventasMesCard=`<div class="dash-card">
+        <h3>&#128200; Ventas por mes (monto)</h3>
+        <table class="list-table" style="font-size:0.8rem;"><thead><tr><th>Mes</th><th style="text-align:right;">Ventas</th><th style="text-align:right;">Vendido</th></tr></thead><tbody>${dMon.porMes.map(mo=>`<tr><td>${esc(mo.label)}</td><td style="text-align:right;">${mo.n||''}</td><td style="text-align:right;">${_dashMonedasHtml(mo.vendido,{cero:'—'})}</td></tr>`).join('')}</tbody></table>
+    </div>`;
+
     container.innerHTML=`
     <div class="dash-header">
         <div>
@@ -4166,10 +4223,10 @@ function renderDashboard(){
             <div class="kpi-sub">${m.ventasPendientes} en proceso &bull; ${m.ventasCompletadas} completadas</div>
         </div>
         <div class="kpi-card primary-vivid">
-            <div class="kpi-icon">&#128178;</div>
-            <div class="kpi-label">Ingreso estimado</div>
-            <div class="kpi-value"><span class="kpi-cur">$</span>${m.ingresoEstimado.toLocaleString('en-US',{maximumFractionDigits:0})}</div>
-            <div class="kpi-sub">Ventas no canceladas &bull; estimaci\u00f3n</div>
+            <div class="kpi-icon">&#128181;</div>
+            <div class="kpi-label">Vendido este mes</div>
+            <div class="kpi-value" style="font-size:1.5rem;">${vendidoKpiBig}</div>
+            <div class="kpi-sub">${vendidoKpiSub}</div>
         </div>
         <div class="kpi-card">
             <div class="kpi-icon">&#128101;</div>
@@ -4180,6 +4237,9 @@ function renderDashboard(){
     </div>
 
     <div class="dash-grid">
+        ${dineroMesCard}
+        ${porCobrarCard}
+        ${ventasMesCard}
         <div class="dash-card">
             <h3>&#128200; Cotizaciones por mes</h3>
             <div class="chart-bars-v">${barsV}</div>
