@@ -1517,7 +1517,7 @@ onAuthStateChanged(fbAuth, (user) => {
         <div id="mcAcompanantesList"></div>
         <button type="button" class="btn btn-sm btn-ghost" onclick="_mcAddAcompanante()">+ Agregar acompa&ntilde;ante</button>
         <hr class="wizard-divider"><div class="wizard-divider-label">Contacto de emergencia</div>
-        <div class="form-row"><div class="form-group"><label>Nombre</label><input type="text" id="mcEmergNombre"></div><div class="form-group"><label>Tel&eacute;fono</label><input type="text" id="mcEmergTelefono"></div></div>
+        <div class="form-row"><div class="form-group"><label>Nombre</label><input type="text" id="mcEmergNombre"></div><div class="form-group"><label>Parentesco</label><input type="text" id="mcEmergParentesco" placeholder="Ej: esposo, madre, hijo"></div><div class="form-group"><label>Tel&eacute;fono</label><input type="text" id="mcEmergTelefono"></div></div>
     </div><!-- /pane viajero -->
 
     <!-- PESTAÑA: Preferencias -->
@@ -14939,6 +14939,7 @@ function _mcLlenarFormulario(c){
         g('mcFechasTentativas').value=c.fechasTentativas||'';
         g('mcPersonas').value=c.personas||'';
         g('mcEmergNombre').value=c.emergenciaNombre||'';
+        g('mcEmergParentesco').value=c.emergenciaParentesco||'';
         g('mcEmergTelefono').value=c.emergenciaTelefono||'';
         g('mcPrefAsiento').value=c.prefAsiento||'';
         g('mcPrefContacto').value=c.prefContacto||'';
@@ -15064,11 +15065,11 @@ function renderClienteView(c){
     if(c.fechaNacimiento){const iso=String(c.fechaNacimiento).slice(0,10);nacLine='Nace '+fmtFechaCorta(iso);const ct=_diasAlCumple(iso);if(ct)nacLine+=' <span style="color:var(--text-light);font-size:0.8rem;">('+ct+')</span>';}
     const vf=(c.viajeroProgramaAerolinea||c.viajeroProgramaNumero)?(esc(c.viajeroProgramaAerolinea||'')+(c.viajeroProgramaNumero?' ····'+esc(String(c.viajeroProgramaNumero).slice(-3)):'')):'<span style="color:var(--text-light);">—</span>';
     const acmp=(Array.isArray(c.acompanantes)&&c.acompanantes.length)?c.acompanantes.map((a,i)=>_acompDetalleHtml(a,c.id,i)).join(''):'<span style="color:var(--text-light);">—</span>';
-    const hayEmerg=c.emergenciaNombre||c.emergenciaTelefono;
+    const hayEmerg=c.emergenciaNombre||c.emergenciaTelefono||c.emergenciaParentesco;
     document.getElementById('mcvViajero').innerHTML=`<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
         <div>${sl('&#128188;','Documento de viaje')}${pasaporteLine}<div style="margin-top:12px;">${sl('&#127874;','Fechas clave')}<div style="font-size:0.86rem;line-height:1.9;">${nacLine}</div></div></div>
         <div>${sl('&#9992;&#65039;','Viajero frecuente')}<div style="font-size:0.86rem;line-height:1.9;">${vf}</div><div style="margin-top:12px;">${sl('&#128101;','Acompañantes')}<div style="font-size:0.86rem;line-height:1.9;">${acmp}</div></div></div>
-    </div>${hayEmerg?`<hr class="wizard-divider">${sl('&#9937;','Contacto de emergencia')}<div style="font-size:0.86rem;">${esc(c.emergenciaNombre||'')}${c.emergenciaTelefono?' · '+esc(c.emergenciaTelefono):''}</div>`:''}`;
+    </div>${hayEmerg?`<hr class="wizard-divider">${sl('&#9937;','Contacto de emergencia')}<div style="font-size:0.86rem;">${esc(c.emergenciaNombre||'')}${c.emergenciaParentesco?' ('+esc(c.emergenciaParentesco)+')':''}${c.emergenciaTelefono?' · '+esc(c.emergenciaTelefono):''}</div>`:''}`;
     const chips=[];
     if(c.prefAsiento)chips.push('Asiento '+esc(c.prefAsiento));
     if(c.prefComida)chips.push(esc(c.prefComida));
@@ -15116,6 +15117,7 @@ function _openClienteModalLegacy(id){
         document.getElementById('mcPersonas').value=c.personas||'';
         // Viajero (nuevos) + preferencias
         document.getElementById('mcEmergNombre').value=c.emergenciaNombre||'';
+        document.getElementById('mcEmergParentesco').value=c.emergenciaParentesco||'';
         document.getElementById('mcEmergTelefono').value=c.emergenciaTelefono||'';
         document.getElementById('mcPrefAsiento').value=c.prefAsiento||'';
         document.getElementById('mcPrefContacto').value=c.prefContacto||'';
@@ -15236,6 +15238,7 @@ function guardarCliente(){
         fechasTentativas:document.getElementById('mcFechasTentativas').value||'',
         personas:(document.getElementById('mcPersonas')||{}).value||'',
         emergenciaNombre:document.getElementById('mcEmergNombre').value||'',
+        emergenciaParentesco:document.getElementById('mcEmergParentesco').value||'',
         emergenciaTelefono:document.getElementById('mcEmergTelefono').value||'',
         acompanantes:_mcAcompanantes.filter(a=>(a.nombre||'').trim()).map(_mcAcompLimpio),
         prefAsiento:document.getElementById('mcPrefAsiento').value||'',
