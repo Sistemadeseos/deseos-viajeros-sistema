@@ -3587,7 +3587,7 @@ function soyMaestro(){return esMaestroEmail(window.currentUser&&window.currentUs
 // =====================================================================================
 
 // Helper para parsear números tolerando formatos ($, comas, guiones)
-const num=(v)=>parseFloat(String(v||'').replace(/[^0-9.\-]/g,''))||0;
+const num=(v)=>{if(typeof v==='number')return isFinite(v)?v:0;return parseFloat(String(v==null?'':v).replace(/[^0-9.\-]/g,''))||0;};
 
 // Redondea un número al siguiente entero que termine en 9
 // Ej: 723.08 → 729, 730 → 739, 739 → 739, 741 → 749, 0 → 0
@@ -12981,9 +12981,11 @@ function calcCobranzaStatus(v){
     // Productos/servicios adicionales cargados despues de la venta (seguro, tour, etc.).
     const adicionales=Array.isArray(cob.adicionales)?cob.adicionales:[];
     const adicionalesTotal=adicionales.reduce((s,a)=>s+num(a.monto),0);
-    const total=montoTotal+adicionalesTotal; // total real a cobrar
-    const pagado=(cob.pagos||[]).reduce((s,p)=>s+num(p.monto),0);
-    const saldo=Math.max(0,total-pagado);
+    const total=Math.round((montoTotal+adicionalesTotal)*100)/100; // total real a cobrar (a centavos)
+    // Redondear a centavos: sumar muchos pagos con decimales deja migas de coma flotante
+    // (p.ej. 5293.999999999999) que harían ver un saldo fantasma o un estado "Parcial" falso.
+    const pagado=Math.round((cob.pagos||[]).reduce((s,p)=>s+num(p.monto),0)*100)/100;
+    const saldo=Math.max(0,Math.round((total-pagado)*100)/100);
     const pagadoPct=total>0?Math.round((pagado/total)*100):0;
     let estadoPago='pendiente',estadoPagoLabel='Pendiente',color='#e74c3c';
     if(total>0&&pagado>=total){estadoPago='pagado';estadoPagoLabel='Pagado';color='#27ae60';}
