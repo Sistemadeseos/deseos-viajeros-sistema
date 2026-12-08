@@ -11,7 +11,8 @@ service cloud.firestore {
         'reservas@deseosviajeros.com',
         'miladyzuniga@deseosviajeros.com',
         'susanacastro@deseosviajeros.com',
-        'silenygomez@deseosviajeros.com'
+        'silenygomez@deseosviajeros.com',
+        'maryp1310@yahoo.com'
       ];
     }
     match /{document=**} {
