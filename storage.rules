@@ -10,7 +10,8 @@ service firebase.storage {
         'reservas@deseosviajeros.com',
         'miladyzuniga@deseosviajeros.com',
         'susanacastro@deseosviajeros.com',
-        'silegomez21@gmail.com'
+        'silenygomez@deseosviajeros.com',
+        'maryp1310@yahoo.com'
       ];
     }
     match /{allPaths=**} {
