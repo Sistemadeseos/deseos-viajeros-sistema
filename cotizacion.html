@@ -1411,7 +1411,7 @@ onAuthStateChanged(fbAuth, (user) => {
 <!-- VIEW: Documento imprimible (recibo / estado de cuenta) -->
 <div class="app-view view-list" id="viewDocumento" style="background:#e0e5ec;">
     <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;align-items:center;">
-        <button class="btn btn-outline" style="color:var(--primary-dark);border-color:var(--primary);" onclick="nav('ventas')">&larr; Volver</button>
+        <button class="btn btn-outline" style="color:var(--primary-dark);border-color:var(--primary);" onclick="volverDocumento()">&larr; Volver</button>
         <button class="btn btn-accent" onclick="window.print()">&#128424; Guardar como PDF / Imprimir</button>
         <div style="flex:1;"></div>
         <small style="color:var(--text-light);font-size:0.72rem;background:#fff3cd;padding:5px 10px;border-radius:6px;border:1px solid #ffd966;">&#128161; Tip: al imprimir, elegir <strong>"Guardar como PDF"</strong> como destino</small>
@@ -3839,6 +3839,8 @@ function nav(view){
     // Modo Contabilidad: barra lateral propia y botón "Volver al sistema"
     if(view==='contabilidad'){if(!document.body.classList.contains('conta-mode')){_contaVolverA=(_vistaActual&&_vistaActual!=='contabilidad')?_vistaActual:'inicio';}document.body.classList.add('conta-mode');}
     else document.body.classList.remove('conta-mode');
+    // Recordar de dónde se abrió la pantalla "Documento" para que "Volver" regrese ahí (no a Ventas por defecto).
+    if(view==='documento'){_docVolverA=(_vistaActual&&_vistaActual!=='documento')?_vistaActual:'ventas';}
     _vistaActual=view;
     const viewIds={inicio:'viewInicio',dashboard:'viewDashboard',editor:'viewEditor',historial:'viewHistorial',encabezados:'viewEncabezados',ventas:'viewVentas',clientes:'viewClientes',clientesventas:'viewClientesVentas',tareas:'viewTareas',calendario:'viewCalendario',reportePagos:'viewReportePagos',contabilidad:'viewContabilidad',configuracion:'viewConfiguracion',rrhh:'viewRrhh',documento:'viewDocumento',viaticos:'viewViaticos'};
     document.getElementById(viewIds[view]).classList.add('active');
@@ -15416,8 +15418,10 @@ document.getElementById('paisSelect').value='';document.getElementById('encargad
 function esc(t){const d=document.createElement('div');d.textContent=t;return d.innerHTML;}
 
 // ===== MOBILE SIDEBAR =====
-let _vistaActual='inicio',_contaVolverA='inicio';
+let _vistaActual='inicio',_contaVolverA='inicio',_docVolverA='ventas';
 function contaSalir(){const v=_contaVolverA||'inicio';nav(puedeVerVista(v)?v:'inicio');}
+// Volver desde la pantalla "Documento" (colilla, recibo, estado de cuenta, reporte): regresa a la vista de origen real.
+function volverDocumento(){const v=_docVolverA||'ventas';nav(puedeVerVista(v)?v:'ventas');}
 function toggleSidebar(){
     const sb=document.body.classList.contains('conta-mode')?document.getElementById('contaSidebar'):document.querySelector('.app-sidebar');
     const ov=document.getElementById('sidebarOverlay');
