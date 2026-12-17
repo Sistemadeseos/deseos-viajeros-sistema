@@ -2878,6 +2878,105 @@ function setLSObj(k,v){
 // Tracking de IDs que ya subimos a Firestore (para poder detectar eliminaciones)
 const _fsDocIds={cotizaciones:new Set(),ventas:new Set(),clientes:new Set(),destinos:new Set(),hoteles:new Set(),grupos:new Set(),rrhh_colillas:new Set(),rrhh_vacaciones:new Set(),rrhh_horasextra:new Set(),notificaciones:new Set(),tareas:new Set(),eventos:new Set(),conta_asientos:new Set(),conta_tc:new Set(),conta_docs:new Set(),conta_bancos:new Set(),conta_activos:new Set(),conta_borradores:new Set(),viaticos:new Set()};
 
+// ===== COTIZACIONES: guardado por documento (anti-pisado y anti-resurreccion) =====
+// Problema que resuelve: antes, cada guardado re-subia TODAS las cotizaciones con la copia que esta
+// computadora tenia desde que se abrio el sistema. Si otra persona habia cambiado otra cotizacion en el
+// medio, su cambio se perdia. Y una cotizacion borrada por alguien volvia a aparecer cuando otra
+// computadora (que todavia la tenia) la re-subia al abrir el sistema.
+// Solucion (solo cotizaciones; ventas, pagos y demas colecciones siguen EXACTAMENTE igual):
+//  1. Se sube SOLO la cotizacion que cambio (se compara con la ultima version que esta computadora vio en la nube).
+//  2. Antes de subirla se lee la version de la nube. Si no es la misma que esta computadora vio (otra persona
+//     la guardo o la borro), se pregunta antes de pisar. Se compara IGUALDAD de la marca de guardado, NO horas:
+//     los relojes de las computadoras no coinciden (ver fix de pagos del 1-jul-2026).
+//  3. Al borrar una cotizacion se deja una marca en 'cotizaciones_eliminadas/{id}' (igual que pagosEliminados).
+//     La union defensiva al cargar (fix 1-sep-2026) se mantiene, pero no revive ids marcados como borrados.
+const _fsBaseCot=new Map(); // id -> {k: huella del contenido, at: _lastModifiedAt, by: _lastModifiedBy} visto en la nube
+let _fsElimCot=new Set();   // ids de cotizaciones marcadas como borradas
+let _fsColaCot=Promise.resolve(); // los guardados de cotizaciones se suben de a uno, en orden
+const _COL_COT_ELIM='cotizaciones_eliminadas';
+function _ordenarClaves(v){
+    if(Array.isArray(v))return v.map(_ordenarClaves);
+    if(v&&typeof v==='object'){const o={};Object.keys(v).sort().forEach(k=>{if(k!=='_lastModifiedAt'&&k!=='_lastModifiedBy'&&v[k]!==undefined)o[k]=_ordenarClaves(v[k]);});return o;}
+    return v;
+}
+// Huella del contenido (sin la marca de guardado y sin depender del orden de las claves)
+function _huellaDoc(obj){try{return JSON.stringify(_ordenarClaves(obj));}catch(e){return String(Math.random());}}
+function _recordarBaseCot(obj){if(obj&&obj.id!=null)_fsBaseCot.set(String(obj.id),{k:_huellaDoc(obj),at:obj._lastModifiedAt??null,by:obj._lastModifiedBy??null});}
+function _nombreDesdeCorreo(email){if(!email)return 'Otra persona';try{return matchEncargadoDesdeEmail(email,(cfgGet().encargados||[]))||email;}catch(e){return email;}}
+function _descCot(c){const d=(c&&c.data)||{};const cl=d.tipoCliente==='empresa'?(d.empresaNombre||''):(d.clienteNombre||'');return '"'+(d.destino||'sin destino')+'"'+(cl?' de '+cl:'');}
+async function _syncCotizaciones(hasImages){
+    const h=window.fbHelpers;const db=window.fbDb;const coll='cotizaciones';
+    // Se trabaja con la copia local ACTUAL (no con una lista vieja que quedo en cola)
+    const enviado=getLS('dv_cotizaciones');
+    const huellaEnviada=new Map(enviado.map(x=>[String(x.id),_huellaDoc(x)]));
+    const newIdsSet=new Set();
+    const reemplazos=new Map(); // id -> version a dejar en la copia local
+    const quitar=new Set();     // ids a sacar de la copia local (borradas por otra persona y no recreadas)
+    let subidas=0;
+    for(const item of enviado){
+        const id=String(item.id);
+        newIdsSet.add(id);
+        const base=_fsBaseCot.get(id);
+        if(base&&base.k===huellaEnviada.get(id))continue; // sin cambios: no se re-sube (no pisa a nadie)
+        const toWrite=hasImages?await uploadImagesInObject(item,`${coll}/${id}`):item;
+        const snap=await h.getDoc(h.doc(db,coll,id));
+        const remoto=snap.exists()?snap.data():null;
+        let escribir=true;
+        if(remoto&&_huellaDoc(remoto)===_huellaDoc(toWrite)){_recordarBaseCot(remoto);reemplazos.set(id,remoto);continue;} // ya esta igual en la nube
+        if(base){
+            if(!remoto){
+                escribir=confirm('⚠ La cotización '+_descCot(item)+' fue eliminada por otra persona mientras la tenías abierta.\n\nAceptar: volver a crearla con tus cambios.\nCancelar: dejarla eliminada.');
+            }else if((remoto._lastModifiedAt??null)!==base.at||(remoto._lastModifiedBy??null)!==base.by){
+                const quien=_nombreDesdeCorreo(remoto._lastModifiedBy);
+                escribir=confirm('⚠ '+quien+' guardó cambios en la cotización '+_descCot(remoto)+' después de que la abriste.\n\nAceptar: guardar TU versión encima (se pierden los cambios de '+quien+').\nCancelar: quedarte con la versión de '+quien+' (se descartan tus cambios en esta cotización).');
+            }
+        }else if(remoto){
+            // Esta computadora no conocia esa version de la nube: no pisar a ciegas
+            const quien=_nombreDesdeCorreo(remoto._lastModifiedBy);
+            escribir=confirm('⚠ La cotización '+_descCot(remoto)+' tiene en la nube una versión guardada por '+quien+' que esta computadora no había visto.\n\nAceptar: guardar TU versión encima.\nCancelar: quedarte con la versión de la nube.');
+        }
+        if(escribir){
+            if(_fsElimCot.has(id)||(base&&!remoto)){await h.deleteDoc(h.doc(db,_COL_COT_ELIM,id));_fsElimCot.delete(id);} // se recrea a proposito
+            const conMeta=addMetadataToSave(toWrite);
+            await h.setDoc(h.doc(db,coll,id),conMeta);
+            _recordarBaseCot(conMeta);reemplazos.set(id,conMeta);subidas++;
+        }else if(remoto){
+            _recordarBaseCot(remoto);reemplazos.set(id,remoto);
+        }else{
+            quitar.add(id);newIdsSet.delete(id);_fsBaseCot.delete(id);
+        }
+    }
+    // Borradas en esta computadora: primero la marca de borrado (asi no revive aunque falle lo demas), despues el documento
+    const email=(window.currentUser&&window.currentUser.email)||'unknown';
+    for(const oldId of _fsDocIds.cotizaciones){
+        if(!newIdsSet.has(oldId)){
+            await h.setDoc(h.doc(db,_COL_COT_ELIM,oldId),{id:oldId,eliminadaPor:email,eliminadaEn:Date.now()});
+            _fsElimCot.add(oldId);
+            await h.deleteDoc(h.doc(db,coll,oldId));
+            _fsBaseCot.delete(oldId);
+        }
+    }
+    _fsDocIds.cotizaciones=newIdsSet;
+    // Actualizar la copia local sin perder lo que se haya guardado MIENTRAS subiamos:
+    // solo se reemplaza una cotizacion si la copia local sigue igual a la que se envio.
+    if(reemplazos.size||quitar.size){
+        const actual=getLS('dv_cotizaciones');
+        const final=[];
+        actual.forEach(x=>{
+            const id=String(x.id);
+            const sinTocar=huellaEnviada.get(id)===_huellaDoc(x);
+            if(quitar.has(id)&&sinTocar)return;
+            if(reemplazos.has(id)&&sinTocar){final.push(reemplazos.get(id));return;}
+            final.push(x);
+        });
+        _writeRaw('dv_cotizaciones',JSON.stringify(final));
+        if(quitar.size||[...reemplazos.values()].some(r=>r._lastModifiedBy&&r._lastModifiedBy!==email)){
+            try{if(document.getElementById('viewHistorial').classList.contains('active'))renderHistorial();updateBadges();}catch(e){}
+        }
+    }
+    console.log(`[FS] cotizaciones sincronizadas (${subidas} subida(s) de ${enviado.length})`);
+}
+
 // ===== METADATA (timestamp + autor en cada save) =====
 // Agrega _lastModifiedAt y _lastModifiedBy a un objeto antes de guardarlo.
 // Permite auditoria y detectar conflictos en escrituras concurrentes.
@@ -2986,7 +3085,10 @@ async function pushToFirestore(key,value){
             await h.setDoc(h.doc(db,'config','default'),addMetadataToSave(toWrite));
             console.log('[FS] config guardada');
         }else if(key==='dv_cotizaciones'){
-            await syncArrayCollection('cotizaciones',value,true);
+            // Guardado por documento y en orden (ver _syncCotizaciones). Ventas y demas siguen igual.
+            const turno=_fsColaCot.catch(()=>{}).then(()=>_syncCotizaciones(true));
+            _fsColaCot=turno;
+            await turno;
         }else if(key==='dv_ventas'){
             await syncArrayCollection('ventas',value,false);
         }else if(key==='dv_clientes'){
@@ -3180,10 +3282,16 @@ async function loadAllFromFirestore(){
             setTimeout(()=>{if(_fsEnabled)pushToFirestore('dv_config',localConfig).catch(e=>console.error(e));},3000);
         }
         // cotizaciones
+        // Marcas de borrado: una cotizacion borrada por cualquiera no se revive desde la copia local de otra computadora
+        try{const eSnap=await h.getDocs(h.collection(db,_COL_COT_ELIM));const el=new Set();eSnap.forEach(d=>el.add(String(d.id)));_fsElimCot=el;}
+        catch(e){console.warn('[FS] no se pudieron leer las marcas de cotizaciones borradas:',e);}
         const cotSnap=await h.getDocs(h.collection(db,'cotizaciones'));
-        let cots=[];cotSnap.forEach(d=>{cots.push(d.data());_fsDocIds.cotizaciones.add(d.id);});
+        let cots=[];cotSnap.forEach(d=>{const x=d.data();cots.push(x);_fsDocIds.cotizaciones.add(d.id);_recordarBaseCot(Object.assign({id:d.id},x));});
         cots.sort((a,b)=>(b.fecha||'').localeCompare(a.fecha||''));
-        const mergedCots=mergeArrayDefensivo('cotizaciones',cots,localCots);
+        const _idsNubeCot=new Set(cots.map(x=>String(x.id)));
+        const localCotsVivas=(localCots||[]).filter(x=>_idsNubeCot.has(String(x.id))||!_fsElimCot.has(String(x.id)));
+        if(localCotsVivas.length<(localCots||[]).length)console.warn('[FS] cotizaciones: '+((localCots||[]).length-localCotsVivas.length)+' borrada(s) por otra persona no se reviven.');
+        const mergedCots=mergeArrayDefensivo('cotizaciones',cots,localCotsVivas);
         cots=mergedCots.merged;recuperadosTotal+=mergedCots.recovered;
         guardarLocal('dv_cotizaciones',cots);
         if(mergedCots.recovered>0)setTimeout(()=>{if(_fsEnabled)pushToFirestore('dv_cotizaciones',cots).catch(e=>console.error(e));},4000);
