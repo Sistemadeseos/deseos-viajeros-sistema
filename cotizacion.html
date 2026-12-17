@@ -1140,6 +1140,8 @@ onAuthStateChanged(fbAuth, (user) => {
         <div id="notifBellWrap"></div>
         <div class="header-actions" id="headerActions">
             <button class="btn btn-outline" onclick="resetForm()">&#128260; Nueva</button>
+            <button class="btn btn-outline" onclick="abrirPlantillas()">&#128203; Desde plantilla</button>
+            <button class="btn btn-outline" onclick="guardarComoPlantilla()">&#128190; Guardar como plantilla</button>
             <button class="btn btn-accent" onclick="window.print()">&#128424; Exportar PDF</button>
         </div>
     </div>
@@ -1323,6 +1325,7 @@ onAuthStateChanged(fbAuth, (user) => {
 <div class="app-view view-list" id="viewTareas"></div>
 <div class="app-view view-list" id="viewViaticos"><div class="list-view" id="viaticosBody" style="width:100%;"></div></div>
 <div class="modal-overlay" id="modalViatico" style="z-index:240;"></div>
+<div class="modal-overlay" id="modalPlantillas"></div>
 <div class="modal-overlay" id="modalViaticoFoto" style="z-index:270;background:rgba(0,0,0,0.85);" onclick="closeModal('modalViaticoFoto')"></div>
 <div class="app-view view-list" id="viewCalendario"></div>
 
@@ -3935,7 +3938,7 @@ function nav(view){
     const titles={inicio:'',dashboard:'Dashboard',editor:'Editor de Cotizaci\u00f3n',historial:'Historial de Cotizaciones',encabezados:'Destinos',ventas:'Ventas',clientes:'Clientes',clientesventas:'Clientes',tareas:'Tareas',calendario:'Calendario',reportePagos:'Reporte de pagos',contabilidad:'Contabilidad',configuracion:'Configuraci\u00f3n',rrhh:'Planilla',documento:'Documento',viaticos:'Vi\u00e1ticos'};
     document.getElementById('headerTitle').textContent=titles[view]||'';
     const ha=document.getElementById('headerActions');
-    if(view==='editor')ha.innerHTML='<button class="btn btn-outline" onclick="resetForm()">&#128260; Nueva</button>'+(tienePermiso('cotizaciones.exportar')?'<button class="btn btn-accent" onclick="window.print()">&#128424; Exportar PDF</button>':'');
+    if(view==='editor')ha.innerHTML='<button class="btn btn-outline" onclick="resetForm()">&#128260; Nueva</button>'+(tienePermiso('cotizaciones.crear_editar')?'<button class="btn btn-outline" onclick="abrirPlantillas()">&#128203; Desde plantilla</button><button class="btn btn-outline" onclick="guardarComoPlantilla()">&#128190; Guardar como plantilla</button>':'')+(tienePermiso('cotizaciones.exportar')?'<button class="btn btn-accent" onclick="window.print()">&#128424; Exportar PDF</button>':'');
     else if(view==='clientes')ha.innerHTML='<button class="btn btn-accent" onclick="openClienteModal()">+ Nuevo Contacto</button>';
     else if(view==='clientesventas')ha.innerHTML='<button class="btn btn-accent" onclick="nuevoClienteConVenta()">+ Nuevo Cliente</button>';
     else if(view==='tareas')ha.innerHTML='<button class="btn btn-accent" onclick="openTareaModal()">+ Nueva Tarea</button>';
@@ -11003,7 +11006,7 @@ function guardarCotizacion(){
     alert('Cotizaci\u00f3n guardada.'+(ventaIdx>=0?' La venta vinculada tambi\u00e9n fue actualizada.':''));
 }
 
-function cargarCotizacion(id,readOnly){const hist=getHistorial();const entry=hist.find(h=>h.id===id);if(!entry)return;const d=entry.data;editingId=readOnly?null:id;
+function cargarCotizacion(id,readOnly,datosPlantilla){let d;if(datosPlantilla){d=datosPlantilla;editingId=null;}else{const hist=getHistorial();const entry=hist.find(h=>h.id===id);if(!entry)return;d=entry.data;editingId=readOnly?null:id;}
 switchFormat(d.formato||'america');switchTipoCliente(d.tipoCliente||'persona');
 document.getElementById('mostrarClienteEnCot').checked=d.mostrarCliente!==false;
 document.getElementById('clienteNombre').value=d.clienteNombre||'';_editorClienteId=d.clienteId||'';try{_mostrarClienteVinculado(_editorClienteId?getClientes().find(x=>x.id===_editorClienteId)||null:null);}catch(e){}document.getElementById('clienteTelefono').value=d.clienteTelefono||'';document.getElementById('clienteEmail').value=d.clienteEmail||'';document.getElementById('empresaNombre').value=d.empresaNombre||'';document.getElementById('empresaContacto').value=d.empresaContacto||'';document.getElementById('empresaTelefono').value=d.empresaTelefono||'';document.getElementById('empresaEmail').value=d.empresaEmail||'';
@@ -11485,6 +11488,142 @@ grid.innerHTML=filtered.map(h=>{const d=h.data;const cl=d.tipoCliente==='empresa
 return`<div class="hist-card${h.aceptada?' aceptada':''}"><div style="display:flex;justify-content:space-between;align-items:start;"><div class="hist-destino">${esc(d.destino||'Sin destino')}</div><div style="display:flex;gap:4px;align-items:center;"><span class="hist-formato">${fl}</span>${h.aceptada?'<span class="badge-aceptada">ACEPTADA</span>':''}</div></div><div class="hist-cliente"><span class="hist-tipo ${tc}">${tl}</span> ${esc(cl)}</div>${d.encargado?`<div class="hist-fecha" style="color:var(--primary-dark);font-weight:600;">Encargado: ${esc(d.encargado)}</div>`:''}${d.fechaInicio?`<div class="hist-fecha">Viaje: ${formatDateRange(d.fechaInicio,d.fechaFin)}</div>`:''}<div class="hist-fecha">Creada: ${fe}</div><div class="hist-card-actions"><button class="btn btn-sm btn-ghost" onclick="cargarCotizacion('${h.id}',true)" title="Solo visualizar">&#128065; Ver</button><button class="btn btn-sm btn-primary" onclick="cargarCotizacion('${h.id}')">Editar</button><button class="btn btn-sm btn-warning" onclick="duplicarCotizacion('${h.id}')">Duplicar</button><button class="btn btn-sm ${h.aceptada?'btn-ghost':'btn-success'}" onclick="toggleAceptada('${h.id}')">${h.aceptada?'Desmarcar':'Aceptada'}</button><button class="btn btn-sm btn-danger" onclick="eliminarCotizacion('${h.id}')">Eliminar</button></div></div>`;}).join('');}
 
 function duplicarCotizacion(id){const hist=getHistorial();const e=hist.find(h=>h.id===id);if(!e)return;const copy=JSON.parse(JSON.stringify(e));copy.id=Date.now().toString();copy.fecha=new Date().toISOString();copy.data.destino+=' (copia)';copy.aceptada=false;hist.unshift(copy);saveHistorial(hist);renderHistorial();updateBadges();}
+// ===== PLANTILLAS POR DESTINO =====
+// Una plantilla guarda lo que se repite en todas las cotizaciones de un destino (incluye, no incluye,
+// políticas, cuentas, hoteles, tours, itinerario...) para empezar la próxima cotización desde ahí.
+// NO guarda: datos del cliente, fechas, personas, precios (salvo el fee) ni adjuntos internos.
+// Vive en su propia colección de Firestore ("plantillas"), 1 documento por plantilla, y se escribe
+// documento por documento: no pasa por setLS/pushToFirestore ni toca la sincronización de cotizaciones.
+// Borrar = marcar eliminada:true (así una copia vieja en otra computadora no la revive).
+const _PLANTILLAS_CACHE='dv_plantillas_cache';
+function _plantillasCacheLeer(){try{const a=JSON.parse(localStorage.getItem(_PLANTILLAS_CACHE)||'[]');return Array.isArray(a)?a:[];}catch(e){return[];}}
+function _plantillasCacheGuardar(arr){try{localStorage.setItem(_PLANTILLAS_CACHE,JSON.stringify(arr));}catch(e){}}
+// Trae las plantillas de la nube (si hay conexión); si no, usa la última copia local.
+async function _plantillasCargar(){
+    const h=window.fbHelpers,db=window.fbDb;
+    if(_fsEnabled&&h&&db){
+        try{
+            const snap=await h.getDocs(h.collection(db,'plantillas'));
+            const arr=[];snap.forEach(dd=>{const x=dd.data();if(x&&!x.eliminada)arr.push(Object.assign({},x,{id:dd.id}));});
+            arr.sort((a,b)=>String(a.nombre||'').localeCompare(String(b.nombre||''),'es'));
+            _plantillasCacheGuardar(arr);
+            return arr;
+        }catch(e){console.warn('[plantillas] no se pudo leer de la nube, uso copia local',e);}
+    }
+    return _plantillasCacheLeer();
+}
+async function _plantillaEscribir(p){
+    const h=window.fbHelpers,db=window.fbDb;
+    if(!_fsEnabled||!h||!db)throw new Error('Sin conexi\u00f3n con la nube');
+    await h.setDoc(h.doc(db,'plantillas',String(p.id)),addMetadataToSave(p));
+}
+// Quita de una cotización todo lo que cambia de un cliente a otro.
+function _plantillaLimpiarDatos(d){
+    const t=JSON.parse(JSON.stringify(d||{}));
+    ['clienteNombre','clienteId','clienteTelefono','clienteEmail','empresaNombre','empresaContacto','empresaTelefono','empresaEmail','fechaInicio','fechaFin','precioReserva','precioReservaNino','precioReservaBebe','encargado','duracionCrucero'].forEach(k=>{if(k in t)t[k]='';});
+    t.tipoCliente='persona';
+    t.pax={ad:1,n11:0,n3:0};
+    t.adjuntos=[];
+    t.hospedajes=(t.hospedajes||[]).map(x=>({hotel:x.hotel||'',fechaInicio:'',fechaFin:''}));
+    t.itinerario=(t.itinerario||[]).map(x=>({dia:'',actividad:x.actividad||''}));
+    if(Array.isArray(t.puertos))t.puertos=t.puertos.map(x=>Object.assign({},x,{fecha:''}));
+    // Opciones: se queda el nombre del hotel/paquete y las filas del cálculo; se borran los montos.
+    // El fee se conserva porque es nuestro cargo y casi no cambia.
+    t.opciones=(t.opciones||[]).map(o=>{
+        let calc=null;
+        if(o.calc){
+            calc=JSON.parse(JSON.stringify(o.calc));
+            const vals=calc.values||{};
+            Object.keys(vals).forEach(fld=>{if(fld!=='fee')vals[fld]={ad:'',n11:'',n3:''};});
+            calc.values=vals;calc.paxCount={ad:1,n11:0,n3:0};calc.expanded=false;
+        }
+        return {nombre:o.nombre||'',adulto:'',nino:'',bebe:'',calc,manualOverride:false};
+    });
+    return t;
+}
+async function guardarComoPlantilla(){
+    if(!exigirPermiso('cotizaciones.crear_editar','crear o editar plantillas'))return;
+    const d=collectFormData();
+    if(!d.destino&&d.destinoTexto)d.destino=d.destinoTexto;
+    if(!d.destino){alert('Ponga primero el destino de la cotizaci\u00f3n.');return;}
+    const sugerido=String(d.destino||'').replace(/\s*\(copia\)\s*$/,'');
+    let nombre=prompt('Nombre de la plantilla (ej: Canc\u00fan todo incluido):',sugerido);
+    if(nombre==null)return;nombre=nombre.trim();
+    if(!nombre){alert('La plantilla necesita un nombre.');return;}
+    const lista=await _plantillasCargar();
+    const existente=lista.find(p=>String(p.nombre||'').trim().toLowerCase()===nombre.toLowerCase());
+    if(existente&&!confirm('Ya existe la plantilla "'+existente.nombre+'". \u00bfReemplazarla con esta cotizaci\u00f3n?'))return;
+    const email=(window.currentUser&&window.currentUser.email)||'';
+    const p={
+        id:existente?existente.id:('tpl_'+Date.now()),
+        nombre,
+        destino:d.destino||'',
+        pais:d.pais||'',
+        formato:d.formato||'america',
+        data:_plantillaLimpiarDatos(d),
+        creada:existente?(existente.creada||new Date().toISOString()):new Date().toISOString(),
+        creadaPor:existente?(existente.creadaPor||email):email,
+        actualizada:new Date().toISOString(),
+        eliminada:false
+    };
+    try{await _plantillaEscribir(p);}catch(e){alert('\u26A0 No se pudo guardar la plantilla: '+e.message);return;}
+    const resto=lista.filter(x=>x.id!==p.id);resto.push(p);
+    resto.sort((a,b)=>String(a.nombre||'').localeCompare(String(b.nombre||''),'es'));
+    _plantillasCacheGuardar(resto);
+    alert('Plantilla "'+nombre+'" guardada.\n\nNo se guardaron el cliente, las fechas, las personas, los precios ni los adjuntos.');
+}
+async function abrirPlantillas(){
+    if(!exigirPermiso('cotizaciones.crear_editar','crear cotizaciones'))return;
+    const ov=document.getElementById('modalPlantillas');
+    ov.innerHTML='<div class="modal" style="max-width:560px;"><div class="modal-header"><h3>Nueva cotizaci\u00f3n desde plantilla</h3><button class="modal-close" onclick="closeModal(\'modalPlantillas\')">&times;</button></div><div class="modal-body"><p style="color:#666;">Cargando plantillas\u2026</p></div></div>';
+    ov.classList.add('open');
+    const lista=await _plantillasCargar();
+    window._plantillasLista=lista;
+    _plantillasPintar('');
+}
+function _plantillasPintar(filtro){
+    const ov=document.getElementById('modalPlantillas');
+    const lista=(window._plantillasLista||[]);
+    const f=String(filtro||'').trim().toLowerCase();
+    const vis=f?lista.filter(p=>(String(p.nombre||'')+' '+String(p.destino||'')+' '+String(p.pais||'')).toLowerCase().indexOf(f)>=0):lista;
+    const puedeBorrar=tienePermiso('cotizaciones.crear_editar');
+    const filas=vis.length?vis.map(p=>{
+        const d=p.data||{};
+        const nh=(d.opciones||[]).length,ns=(d.servicios||[]).length;
+        const det=[p.destino?esc(p.destino):'',nh?nh+(nh===1?' hotel':' hoteles'):'',ns?ns+' en incluye':''].filter(Boolean).join(' \u00b7 ');
+        return '<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;margin-bottom:8px;">'
+            +'<div style="flex:1;min-width:0;"><div style="font-weight:700;">'+esc(p.nombre||'Sin nombre')+'</div><div style="font-size:0.8rem;color:var(--text-light);">'+det+'</div></div>'
+            +'<button class="btn btn-primary" onclick="usarPlantilla(\''+esc(String(p.id))+'\')">Usar</button>'
+            +(puedeBorrar?'<button class="btn btn-ghost" title="Eliminar plantilla" onclick="eliminarPlantilla(\''+esc(String(p.id))+'\')">&#128465;</button>':'')
+            +'</div>';
+    }).join(''):'<p style="color:var(--text-light);">'+(lista.length?'Ninguna plantilla coincide.':'Todav\u00eda no hay plantillas. Abra una cotizaci\u00f3n bien armada y toque <b>Guardar como plantilla</b>.')+'</p>';
+    ov.innerHTML='<div class="modal" style="max-width:560px;"><div class="modal-header"><h3>Nueva cotizaci\u00f3n desde plantilla</h3><button class="modal-close" onclick="closeModal(\'modalPlantillas\')">&times;</button></div>'
+        +'<div class="modal-body">'+(lista.length?'<div class="form-group"><input type="text" id="plantillasBuscar" placeholder="Buscar plantilla\u2026" value="'+esc(filtro||'')+'" oninput="_plantillasPintar(this.value)"></div>':'')+filas+'</div>'
+        +'<div class="modal-footer"><button class="btn btn-ghost" onclick="closeModal(\'modalPlantillas\')">Cerrar</button></div></div>';
+    const bi=document.getElementById('plantillasBuscar');if(bi&&filtro){bi.focus();bi.setSelectionRange(bi.value.length,bi.value.length);}
+}
+function usarPlantilla(id){
+    const p=(window._plantillasLista||[]).find(x=>String(x.id)===String(id));
+    if(!p){alert('No se encontr\u00f3 la plantilla.');return;}
+    const editorConDatos=editingId||['clienteNombre','destino','destinoTexto'].some(k=>{const el=document.getElementById(k);return el&&String(el.value||'').trim();});
+    if(editorConDatos&&!confirm('Se va a empezar una cotizaci\u00f3n NUEVA desde "'+p.nombre+'". Lo que no haya guardado en el editor se pierde. \u00bfSeguir?'))return;
+    closeModal('modalPlantillas');
+    const d=_plantillaLimpiarDatos(p.data||{});
+    cargarCotizacion(null,false,d);
+    setTimeout(()=>{const el=document.getElementById('clienteNombre');if(el)el.focus();},50);
+}
+async function eliminarPlantilla(id){
+    if(!exigirPermiso('cotizaciones.crear_editar','eliminar plantillas'))return;
+    const p=(window._plantillasLista||[]).find(x=>String(x.id)===String(id));
+    if(!p)return;
+    if(!confirm('\u00bfEliminar la plantilla "'+p.nombre+'"? Las cotizaciones ya hechas no cambian.'))return;
+    const marcada=Object.assign({},p,{eliminada:true,actualizada:new Date().toISOString()});
+    try{await _plantillaEscribir(marcada);}catch(e){alert('\u26A0 No se pudo eliminar: '+e.message);return;}
+    window._plantillasLista=(window._plantillasLista||[]).filter(x=>String(x.id)!==String(id));
+    _plantillasCacheGuardar(window._plantillasLista);
+    const bi=document.getElementById('plantillasBuscar');
+    _plantillasPintar(bi?bi.value:'');
+}
 function eliminarCotizacion(id){if(!exigirPermiso('cotizaciones.eliminar','eliminar cotizaciones'))return;if(!confirm('\u00bfEliminar cotizaci\u00f3n?'))return;const hist=getHistorial().filter(h=>h.id!==id);saveHistorial(hist);const ventas=getVentas().filter(v=>v.cotizacionId!==id);saveVentas(ventas);renderHistorial();updateBadges();}
 function limpiarHistorial(){if(!confirm('\u00bfEliminar TODAS las cotizaciones?'))return;saveHistorial([]);renderHistorial();updateBadges();}
 
